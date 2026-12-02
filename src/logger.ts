@@ -110,41 +110,38 @@ initLogFile();
 
 // ============ Axios Error Extraction ============
 
-/**
- * Extract structured error information from Axios errors.
- * Captures HTTP status, response body, request URL, and method.
- */
+const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+const SAFE_ERROR_CODES = new Set([
+    'ECONNABORTED', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH',
+    'ENOTFOUND', 'EAI_AGAIN', 'EPIPE', 'ETIMEDOUT',
+    'ERR_BAD_OPTION', 'ERR_BAD_OPTION_VALUE', 'ERR_BAD_REQUEST', 'ERR_BAD_RESPONSE',
+    'ERR_CANCELED', 'ERR_DEPRECATED', 'ERR_FR_TOO_MANY_REDIRECTS', 'ERR_INVALID_URL',
+    'ERR_NETWORK', 'ERR_NOT_SUPPORT', 'ERR_REQUEST_ABORTED', 'ERR_SOCKET_CLOSED',
+    'ERR_TLS_CERT_ALTNAME_INVALID', 'ERR_INVALID_PROTOCOL',
+]);
+
+/** Extract only known-safe diagnostics; arbitrary error text can contain private data. */
 export function extractAxiosError(error: unknown): Record<string, unknown> {
     const axErr = error as {
-        response?: { status?: number; data?: unknown; statusText?: string };
-        config?: { url?: string; method?: string; baseURL?: string };
-        message?: string;
-        code?: string;
+        response?: { status?: unknown };
+        config?: { method?: unknown };
+        code?: unknown;
     };
 
     const result: Record<string, unknown> = {};
-
-    if (axErr?.response) {
-        result.httpStatus = axErr.response.status;
-        result.statusText = axErr.response.statusText;
-        // Truncate response data to avoid massive log entries
-        const data = axErr.response.data;
-        if (typeof data === 'string') {
-            result.responseBody = data.length > 500 ? data.substring(0, 500) + '...' : data;
-        } else if (data != null) {
-            const json = JSON.stringify(data);
-            result.responseBody = json.length > 500 ? json.substring(0, 500) + '...' : json;
-        }
+    const status = axErr?.response?.status;
+    if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
+        result.httpStatus = status;
     }
-    if (axErr?.config) {
-        result.requestUrl = axErr.config.url;
-        result.requestMethod = axErr.config.method?.toUpperCase();
-        if (axErr.config.baseURL) result.baseURL = axErr.config.baseURL;
+    const method = axErr?.config?.method;
+    if (typeof method === 'string' && HTTP_METHODS.has(method.toUpperCase())) {
+        result.requestMethod = method.toUpperCase();
     }
-    if (axErr?.code) result.errorCode = axErr.code;
-    if (axErr?.message) result.message = axErr.message;
+    if (typeof axErr?.code === 'string' && SAFE_ERROR_CODES.has(axErr.code)) {
+        result.errorCode = axErr.code;
+    }
 
-    return Object.keys(result).length > 0 ? result : { raw: String(error) };
+    return Object.keys(result).length > 0 ? result : { errorKind: 'unknown' };
 }
 
 // ============ Core Emit ============
